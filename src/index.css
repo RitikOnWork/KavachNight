@@ -1,0 +1,177 @@
+@import 'tailwindcss';
+@config "../tailwind.config.js";
+
+:root {
+  --background: 223 68% 6%;
+  --foreground: 210 40% 98%;
+  --card: 224 63% 12%;
+  --card-foreground: 210 40% 98%;
+  --popover: 223 59% 15%;
+  --popover-foreground: 210 40% 98%;
+  --primary: 223 100% 59%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 223 59% 15%;
+  --secondary-foreground: 210 40% 98%;
+  --muted: 223 59% 15%;
+  --muted-foreground: 218 28% 62%;
+  --accent: 188 86% 53%;
+  --accent-foreground: 223 68% 6%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 210 40% 98%;
+  --border: 217 45% 25%;
+  --input: 217 45% 25%;
+  --ring: 223 100% 59%;
+  --surface: 224 63% 12%;
+  --elevated: 223 59% 15%;
+  --success: 142 71% 45%;
+  --warning: 38 92% 50%;
+  --danger: 0 84% 60%;
+  --radius: 0.75rem;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+html {
+  background: hsl(var(--background));
+  color-scheme: dark;
+  overflow-x: hidden;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(circle at 82% -12%, rgba(34, 211, 238, 0.12), transparent 34%),
+    radial-gradient(circle at 8% 40%, rgba(47, 107, 255, 0.09), transparent 32%), hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family:
+    Inter,
+    'Noto Sans Devanagari',
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-feature-settings:
+    'rlig' 1,
+    'calt' 1;
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: 'Space Grotesk', Inter, 'Noto Sans Devanagari', system-ui, sans-serif;
+}
+
+button,
+a,
+input,
+textarea,
+select {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: rgba(34, 211, 238, 0.28);
+}
+
+:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+@keyframes kavach-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kavach-critical-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45);
+  }
+  50% {
+    opacity: 0.82;
+    box-shadow: 0 0 0 5px rgba(239, 68, 68, 0);
+  }
+}
+
+@keyframes kavach-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-fade-in {
+  animation: kavach-fade-in 0.35s ease-out both;
+}
+
+.animate-critical-pulse {
+  animation: kavach-critical-pulse 1.8s ease-in-out infinite;
+}
+
+.shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+  animation: kavach-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  @media print {
+    html,
+    body {
+      background: #fff !important;
+      color: #000 !important;
+      color-scheme: light;
+    }
+
+    .print-hidden {
+      display: none !important;
+    }
+
+    .print-area {
+      border: 0 !important;
+      background: #fff !important;
+      box-shadow: none !important;
+      color: #000 !important;
+    }
+
+    .print-area * {
+      box-shadow: none !important;
+    }
+
+    .print-area button,
+    .print-area [role='button'] {
+      display: none !important;
+    }
+  }
+}
