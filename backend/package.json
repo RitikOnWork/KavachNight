@@ -1,0 +1,40 @@
+{
+  "name": "kavachnight-backend",
+  "private": true,
+  "version": "1.0.0",
+  "description": "AWS backend for KavachNight (WinterSafe-3AM): event-driven cold-wave and night-shift incident guardian.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint src",
+    "cdk": "cdk",
+    "synth": "npm run build && cdk synth",
+    "deploy": "npm run build && cdk deploy --all",
+    "diff": "npm run build && cdk diff",
+    "seed": "ts-node --transpile-only scripts/seed.ts",
+    "dev": "tsx scripts/dev-server.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.699.0",
+    "@aws-sdk/client-dynamodb": "^3.699.0",
+    "@aws-sdk/client-eventbridge": "^3.699.0",
+    "@aws-sdk/client-s3": "^3.699.0",
+    "@aws-sdk/client-sfn": "^3.699.0",
+    "@aws-sdk/client-sns": "^3.699.0",
+    "@aws-sdk/lib-dynamodb": "^3.699.0",
+    "@aws-sdk/util-dynamodb": "^3.699.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.145",
+    "@types/node": "^22.9.0",
+    "aws-cdk": "^2.168.0",
+    "aws-cdk-lib": "^2.168.0",
+    "constructs": "^10.4.2",
+    "esbuild": "^0.24.0",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.4"
+  }
+}
