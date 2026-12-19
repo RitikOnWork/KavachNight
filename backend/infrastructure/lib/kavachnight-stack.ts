@@ -1,6 +1,7 @@
 import * as path from 'node:path'
 import { Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib'
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2'
+import * as apigwv2Authorizers from 'aws-cdk-lib/aws-apigatewayv2-authorizers'
 import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations'
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb'
 import * as events from 'aws-cdk-lib/aws-events'
@@ -18,6 +19,10 @@ const SRC = path.join(__dirname, '..', '..', 'src')
 export class KavachNightStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props)
+    const voiceRetentionDays = Number(this.node.tryGetContext('voiceRetentionDays') ?? 7)
+    if (!Number.isInteger(voiceRetentionDays) || voiceRetentionDays < 1 || voiceRetentionDays > 30) {
+      throw new Error('voiceRetentionDays must be an integer between 1 and 30')
+    }
 
     // ---------------------------------------------------------------
     // Storage
@@ -86,6 +91,14 @@ export class KavachNightStack extends Stack {
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
     })
 
+    const voiceSessionsTable = new dynamodb.Table(this, 'VoiceSessionsTable', {
+      tableName: 'KavachNight-VoiceSessions',
+      partitionKey: { name: 'sessionId', type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: 'expiresAt',
+      removalPolicy: RemovalPolicy.RETAIN,
+    })
+
     const reportsBucket = new s3.Bucket(this, 'ReportsBucket', {
       bucketName: `kavachnight-reports-${this.account}-${this.region}`,
       encryption: s3.BucketEncryption.S3_MANAGED,
@@ -100,6 +113,29 @@ export class KavachNightStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
       objectLockEnabled: true, // append-only audit trail
     })
+
+    const voiceBucket = new s3.Bucket(this, 'VoiceBucket', {
+      bucketName: `kavachnight-voice-${this.account}-${this.region}`,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+      lifecycleRules: [{ expiration: Duration.days(voiceRetentionDays), enabled: true }],
+      cors: [
+        {
+          allowedOrigins: ['*'],
+          allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET],
+          allowedHeaders: ['content-type', 'x-amz-server-side-encryption'],
+          exposedHeaders: ['ETag'],
+          maxAge: Duration.hours(1).toSeconds(),
+        },
+      ],
+    })
+
+    const transcribeAccessRole = new iam.Role(this, 'VoiceTranscribeAccessRole', {
+      assumedBy: new iam.ServicePrincipal('transcribe.amazonaws.com'),
+    })
+    voiceBucket.grantReadWrite(transcribeAccessRole)
 
     const tables = [
       usersTable,
@@ -121,7 +157,9 @@ export class KavachNightStack extends Stack {
       TRIAGE_TABLE: triageTable.tableName,
       REPORTS_TABLE: reportsTable.tableName,
       SETTINGS_TABLE: settingsTable.tableName,
+      VOICE_SESSIONS_TABLE: voiceSessionsTable.tableName,
       REPORTS_BUCKET: reportsBucket.bucketName,
+      VOICE_BUCKET: voiceBucket.bucketName,
       AUDIT_BUCKET: auditBucket.bucketName,
     }
 
@@ -151,30 +189,59 @@ export class KavachNightStack extends Stack {
     const checkinFn = makeFn('CheckinFn', 'handlers/checkin.ts')
     const triageFn = makeFn('TriageFn', 'handlers/triage.ts', 'handler', {
       BEDROCK_MODEL_ID: 'anthropic.claude-3-5-haiku-20241022-v1:0',
+      AI_TRIAGE_TIMEOUT_MS: '8000',
+    })
+    const voiceFn = makeFn('VoiceFn', 'handlers/voice.ts', 'handler', {
+      BEDROCK_MODEL_ID: 'anthropic.claude-3-5-haiku-20241022-v1:0',
+      AI_TRIAGE_TIMEOUT_MS: '8000',
+      VOICE_UPLOAD_EXPIRES_SECONDS: '600',
+      VOICE_PLAYBACK_EXPIRES_SECONDS: '300',
+      VOICE_MAX_AUDIO_BYTES: String(10 * 1024 * 1024),
+      VOICE_RETENTION_DAYS: String(voiceRetentionDays),
+      VOICE_TRANSCRIBE_ROLE_ARN: transcribeAccessRole.roleArn,
     })
     const reportsFn = makeFn('ReportsFn', 'handlers/reports.ts')
     const notificationsFn = makeFn('NotificationsFn', 'handlers/notifications.ts')
     const settingsFn = makeFn('SettingsFn', 'handlers/settings.ts')
 
     for (const table of tables) {
-      for (const fn of [
-        dashboardFn,
-        usersFn,
-        environmentFn,
-        riskFn,
-        incidentsFn,
-        checkinFn,
-        triageFn,
-        reportsFn,
-        notificationsFn,
-        settingsFn,
-      ]) {
+      for (const fn of [dashboardFn, usersFn, environmentFn, riskFn, incidentsFn, checkinFn, triageFn, reportsFn, notificationsFn, settingsFn]) {
         table.grantReadWriteData(fn)
       }
     }
+    for (const table of [usersTable, incidentsTable, environmentTable, checkInsTable, triageTable]) {
+      table.grantReadWriteData(voiceFn)
+    }
+    voiceSessionsTable.grantReadWriteData(voiceFn)
     reportsBucket.grantReadWrite(reportsFn)
     reportsBucket.grantReadWrite(incidentsFn)
     auditBucket.grantReadWrite(incidentsFn)
+    voiceBucket.grantReadWrite(voiceFn)
+    voiceFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['transcribe:StartTranscriptionJob', 'transcribe:GetTranscriptionJob'],
+        resources: [`arn:${this.partition}:transcribe:${this.region}:${this.account}:transcription-job/kn-voice-*`],
+      }),
+    )
+    voiceFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['iam:PassRole'],
+        resources: [transcribeAccessRole.roleArn],
+        conditions: { StringEquals: { 'iam:PassedToService': 'transcribe.amazonaws.com' } },
+      }),
+    )
+    voiceFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['polly:SynthesizeSpeech'],
+        resources: ['*'],
+      }),
+    )
+    voiceFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['bedrock:InvokeModel'],
+        resources: ['*'],
+      }),
+    )
     triageFn.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ['bedrock:InvokeModel'],
@@ -199,9 +266,24 @@ export class KavachNightStack extends Stack {
       },
     })
 
+    const jwtIssuer = this.node.tryGetContext('cognitoJwtIssuer') as string | undefined
+    const jwtAudience = this.node.tryGetContext('cognitoJwtAudience') as string | undefined
+    if ((jwtIssuer && !jwtAudience) || (!jwtIssuer && jwtAudience)) {
+      throw new Error('Provide both cognitoJwtIssuer and cognitoJwtAudience CDK context values')
+    }
+    const voiceAuthorizer = jwtIssuer && jwtAudience
+      ? new apigwv2Authorizers.HttpJwtAuthorizer('VoiceJwtAuthorizer', jwtIssuer, {
+          jwtAudience: [jwtAudience],
+        })
+      : undefined
+
     const integ = (fn: lambda.Function) => new integrations.HttpLambdaIntegration(`${fn.node.id}Integration`, fn)
-    const route = (path_: string, methods: apigwv2.HttpMethod[], fn: lambda.Function) =>
-      httpApi.addRoutes({ path: path_, methods, integration: integ(fn) })
+    const route = (
+      path_: string,
+      methods: apigwv2.HttpMethod[],
+      fn: lambda.Function,
+      authorizer?: apigwv2.IHttpRouteAuthorizer,
+    ) => httpApi.addRoutes({ path: path_, methods, integration: integ(fn), authorizer })
 
     route('/dashboard/metrics', [apigwv2.HttpMethod.GET], dashboardFn)
     route('/users', [apigwv2.HttpMethod.GET], usersFn)
@@ -219,6 +301,9 @@ export class KavachNightStack extends Stack {
     route('/incidents/{id}/resolve', [apigwv2.HttpMethod.POST], incidentsFn)
     route('/checkin', [apigwv2.HttpMethod.POST], checkinFn)
     route('/triage/message', [apigwv2.HttpMethod.POST], triageFn)
+    route('/triage/voice/sessions', [apigwv2.HttpMethod.POST], voiceFn, voiceAuthorizer)
+    route('/triage/voice/sessions/{sessionId}/complete', [apigwv2.HttpMethod.POST], voiceFn, voiceAuthorizer)
+    route('/triage/voice/sessions/{sessionId}', [apigwv2.HttpMethod.GET], voiceFn, voiceAuthorizer)
     route('/reports', [apigwv2.HttpMethod.GET], reportsFn)
     route('/reports/{id}', [apigwv2.HttpMethod.GET], reportsFn)
     route('/notifications/{userId}/preferences', [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.PUT], notificationsFn)
@@ -300,13 +385,24 @@ export class KavachNightStack extends Stack {
       .when(sfn.Condition.stringEquals('$.outcome', 'critical'), level2Escalate)
       .otherwise(level1ThenWaitAgain)
 
-    const definition = sendCheckIn.next(waitForSla).next(evaluateResponse).next(escalationChoice)
+    const standardEscalation = sendCheckIn.next(waitForSla).next(evaluateResponse).next(escalationChoice)
+    const definition = new sfn.Choice(this, 'UrgentVoiceHelpDecision')
+      .when(
+        sfn.Condition.and(
+          sfn.Condition.isPresent('$.urgentHelpRequested'),
+          sfn.Condition.booleanEquals('$.urgentHelpRequested', true),
+        ),
+        level2Escalate,
+      )
+      .otherwise(standardEscalation)
 
     const escalationStateMachine = new sfn.StateMachine(this, 'EscalationStateMachine', {
       stateMachineName: 'KavachNight-EscalationLadder',
       definitionBody: sfn.DefinitionBody.fromChainable(definition),
       timeout: Duration.hours(6),
     })
+    escalationStateMachine.grantStartExecution(voiceFn)
+    voiceFn.addEnvironment('ESCALATION_STATE_MACHINE_ARN', escalationStateMachine.stateMachineArn)
 
     // ---------------------------------------------------------------
     // Silent Watchdog & Anomaly Fusion (EventBridge -> Lambda)

@@ -24,6 +24,7 @@ interface EscalationInput {
   userId: string
   slaSeconds: number
   aborted?: boolean
+  urgentHelpRequested?: boolean
 }
 
 async function isResolvedOrSnoozed(incidentId: string): Promise<boolean> {
@@ -115,6 +116,13 @@ export async function level2EscalateTask(input: EscalationInput) {
     getIncident(input.incidentId),
     getLatestReading(input.userId),
   ])
+  if (
+    incident.stage === EscalationStage.Level2Escalated ||
+    incident.stage === EscalationStage.Acknowledged ||
+    incident.reportId
+  ) {
+    return { ...input, aborted: true }
+  }
 
   const stageIncident = await transitionStage(
     input.incidentId,

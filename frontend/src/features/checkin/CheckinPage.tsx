@@ -185,7 +185,12 @@ export function CheckinPage() {
         </TabsContent>
 
         <TabsContent value="voice" className="mt-5">
-          <VoicePanel key={checkinLocale} locale={checkinLocale} />
+          <VoicePanel
+            key={checkinLocale}
+            locale={checkinLocale}
+            userId="user-delhi-01"
+            incidentId={pendingIncidentId}
+          />
         </TabsContent>
       </Tabs>
 

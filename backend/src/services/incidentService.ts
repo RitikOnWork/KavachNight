@@ -113,6 +113,17 @@ export async function transitionStage(
   return save(updated)
 }
 
+export async function appendIncidentTimeline(
+  id: string,
+  actor: TimelineActor,
+  type: string,
+  title: string,
+  detail: string,
+): Promise<Incident> {
+  const incident = await getIncident(id)
+  return save(addEvent(incident, actor, type, title, detail))
+}
+
 export async function acknowledge(id: string, acknowledgedBy: string): Promise<Incident> {
   const incident = await getIncident(id)
   const updated = addEvent(

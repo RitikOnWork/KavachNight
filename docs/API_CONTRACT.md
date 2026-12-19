@@ -254,6 +254,86 @@ Request:
 
 Response: `TriageMessage`
 
+### Voice triage
+
+The voice endpoints require a Cognito JWT authorizer. The authenticated user ID
+is taken from the `custom:userId` JWT claim, or `sub` when that custom claim is
+not present; the API does not trust a `userId` supplied by the browser. The
+incident must belong to that user.
+
+#### `POST /triage/voice/sessions`
+
+Request:
+
+```json
+{
+  "userId": "user-delhi-01",
+  "incidentId": "incident-123",
+  "language": "en",
+  "contentType": "audio/webm"
+}
+```
+
+`userId` is accepted for contract consistency but is replaced by the verified
+JWT identity. `language` is `en`, `hi`, or `auto`. Supported content types are
+WebM, WAV, MPEG/MP3, MP4/M4A, Ogg, FLAC, and AMR audio.
+
+Response:
+
+```json
+{
+  "sessionId": "6a267612-15eb-4bc6-9880-2eb08d49a3f6",
+  "status": "awaiting_upload",
+  "uploadUrl": "https://<private-s3-presigned-put-url>",
+  "uploadMethod": "PUT",
+  "uploadHeaders": { "Content-Type": "audio/webm" },
+  "maxAudioBytes": 10485760,
+  "uploadExpiresInSeconds": 600
+}
+```
+
+Upload the recorded audio directly to `uploadUrl` with the returned method and
+all returned headers, including the S3 encryption header. Do not send audio
+bytes through API Gateway and do not attach the Cognito bearer token to the S3
+request.
+
+#### `POST /triage/voice/sessions/{sessionId}/complete`
+
+No request body. Validates the S3 object and starts asynchronous Amazon
+Transcribe processing. Response initially reports `transcribing`.
+
+#### `GET /triage/voice/sessions/{sessionId}`
+
+Poll until the status is `complete`, `repeat_required`, or `failed`. A complete
+response includes:
+
+```json
+{
+  "sessionId": "6a267612-15eb-4bc6-9880-2eb08d49a3f6",
+  "status": "complete",
+  "result": {
+    "transcript": "I need help",
+    "detectedLanguage": "en",
+    "intent": "help_requested",
+    "riskClassification": "distress",
+    "explanation": "The transcript indicates that the user is asking for help.",
+    "recommendedNextResponse": "I understand. Please stay somewhere safe...",
+    "needsClarification": false,
+    "urgentWorkflowStatus": "started",
+    "playbackUrl": "https://<private-s3-presigned-get-url>",
+    "playbackExpiresInSeconds": 300
+  },
+  "userMessage": "I understand. Please stay somewhere safe...",
+  "updatedAt": "2026-12-20T03:34:44.200Z"
+}
+```
+
+The temporary playback URL is optional; the text response remains available
+when Polly is unavailable. The backend preserves the transcript and detected
+language. An explicit deterministic SOS/help phrase is sent to the existing
+Step Functions emergency workflow; model recommendations alone never start
+that workflow. Unclear or empty transcripts are not treated as safe.
+
 ### Reports
 
 #### `GET /reports`
