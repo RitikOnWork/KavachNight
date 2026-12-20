@@ -51,4 +51,26 @@ describe('KavachNight Strands triage safety boundaries', () => {
     expect(result.aiRecommendedEscalation).toBe('level1')
     expect(backendAuthorization.emergencyDispatchAuthorized).toBe(false)
   })
+
+  it('prioritizes emergency wording over an earlier safe word', () => {
+    const result = fallbackTriageResult(message('I am safe but I need help now'))
+    expect(result.explicitHelpRequest).toBe(true)
+    expect(result.classification).not.toBe('safe')
+  })
+
+  it('recognizes Hinglish SOS', () => {
+    const result = fallbackTriageResult(message('Please help me, mujhe madad chahiye', 'hi'))
+    expect(result.explicitHelpRequest).toBe(true)
+  })
+
+  it('does not treat negated help wording as an SOS', () => {
+    const result = fallbackTriageResult(message("I'm safe, no need to call for help"))
+    expect(result.explicitHelpRequest).toBe(false)
+  })
+
+  it('does not downgrade breathing difficulty to a safe confirmation', () => {
+    const result = fallbackTriageResult(message("I'm safe but can't breathe"))
+    expect(result.classification).toBe('breathing_difficulty')
+    expect(result.explicitHelpRequest).toBe(true)
+  })
 })

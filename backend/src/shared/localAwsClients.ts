@@ -18,6 +18,7 @@ const KEY_SCHEMAS: Record<string, KeySchema> = {
   [env.tables.triageMessages]: { pk: 'incidentId', sk: 'at' },
   [env.tables.reports]: { pk: 'id' },
   [env.tables.settings]: { pk: 'userId', sk: 'sk' },
+  [env.tables.careReports]: { pk: 'id' },
 }
 
 function schemaFor(tableName: string): KeySchema {

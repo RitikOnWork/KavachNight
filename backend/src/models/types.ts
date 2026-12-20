@@ -28,14 +28,28 @@ export interface EnvironmentalReading {
   outdoorTempC: number
   apparentTempC: number
   windKmh: number
+  windDirectionDeg?: number
   humidity: number
+  indoorHumidity?: number
   aqi: number
   aqiCategory: string
   pm25: number
+  pm10?: number
   visibilityM?: number
+  weatherCode?: number
+  weatherCondition?: string
   indoorTempC: number
   heaterStatus: 'on' | 'off' | 'faulty'
-  coPpm: number
+  heaterFaultIndicators?: string[]
+  coPpm?: number
+  coSensorStatus?: 'connected' | 'disconnected' | 'unknown'
+  sensorConnected?: boolean
+  batteryPercent?: number
+  dataSource?: 'Open-Meteo' | 'Simulated' | 'Manual' | 'Sensor'
+  indoorDataSource?: 'Simulated' | 'Sensor' | 'Unknown'
+  observationKind?: 'observation' | 'forecast' | 'simulated'
+  indoorTimestamp?: string
+  stale?: boolean
 }
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical'
@@ -54,6 +68,9 @@ export interface RiskAssessment {
   environmentalDanger: boolean
   vulnerabilitySignal: boolean
   computedAt: string
+  anomalies?: EnvironmentalAnomaly[]
+  explanation?: string
+  userConfirmedSafe?: boolean
 }
 
 export enum EscalationStage {
@@ -92,6 +109,10 @@ export interface Incident {
   timeline: TimelineEvent[]
   reportId?: string
   snoozedUntil?: string
+  correlationId?: string
+  responderStatus?: 'pending_lookup' | 'pending_acceptance' | 'accepted' | 'unavailable'
+  responderName?: string
+  responderAt?: string
 }
 
 export interface EmergencyReport {
@@ -106,6 +127,32 @@ export interface EmergencyReport {
   actionsTaken: string[]
   generatedAt: string
   s3Url?: string
+  briefAccessUrl?: string
+  briefAccessExpiresInSeconds?: number
+  emergencyBrief?: StructuredEmergencyBrief
+}
+
+export interface StructuredEmergencyBrief {
+  language: 'en' | 'hi'
+  summary: string
+  incident: { id: string; severity: RiskLevel; level: 1 | 2; stage: EscalationStage }
+  environmental: {
+    source: EnvironmentalReading['dataSource']
+    indoorTempC: number
+    coPpm?: number
+    coSensorStatus?: string
+    outdoorTempC: number
+    apparentTempC: number
+    aqi: number
+    simulated: boolean
+  }
+  missingOrStale: string[]
+  location: { lat: number; lng: number; address: string } | null
+  caregiverAcknowledgement: 'acknowledged' | 'not_acknowledged'
+  voiceTriageSummary: string | null
+  checkIns: { sent: number; responded: number; missed: number }
+  actionsTaken: string[]
+  recommendedNextAction: string
 }
 
 export interface CheckInRequest {
@@ -154,6 +201,10 @@ export interface MonitoringSettings {
   aqiThreshold: number
   slaSeconds: number
   checkInScheduleTime: string
+  timezone?: string
+  morningAuditTime?: string
+  indoorTemperaturePreferenceC?: number
+  accessibilityPreferences?: string[]
 }
 
 export interface EmergencyContactSettings {
@@ -185,12 +236,43 @@ export interface DashboardMetrics {
 export interface EnvironmentalAlert {
   id: string
   type: 'extreme-cold' | 'storm-warning' | 'power-outage' | 'air-quality' | 'flood-risk'
+    | 'indoor-temperature-drop' | 'low-indoor-temperature' | 'heater-malfunction'
+    | 'dangerous-co' | 'sensor-disconnected' | 'abnormal-telemetry' | 'stale-telemetry'
+    | 'extreme-cold' | 'adverse-weather' | 'high-outdoor-pollution'
   severity: 'low' | 'medium' | 'high' | 'critical'
   area: string
   description: string
   startedAt: string
   expiresAt?: string
-  source: 'IMD' | 'CPCB' | 'Grid' | 'Manual'
+  source: 'Open-Meteo' | 'IMD' | 'CPCB' | 'Grid' | 'Manual' | 'Sensor' | 'Simulated'
+  userId?: string
+  anomalyType?: EnvironmentalAnomaly['type']
+  currentReading?: unknown
+  threshold?: number | string | boolean | null
+  detectionTimestamp?: string
+  explanation?: string
+  recommendedAction?: string
+  additionalVerificationRequired?: boolean
+  confirmed?: 'confirmed' | 'suspected' | 'simulated' | 'unknown'
+  ttl?: number
+}
+
+export interface EnvironmentalAnomaly {
+  id: string
+  userId: string
+  type: 'indoor-temperature-drop' | 'low-indoor-temperature' | 'heater-malfunction'
+    | 'dangerous-co' | 'high-outdoor-pollution' | 'extreme-cold' | 'adverse-weather'
+    | 'sensor-disconnected' | 'abnormal-telemetry' | 'stale-telemetry'
+  severity: 'low' | 'medium' | 'high' | 'critical'
+  currentReading: unknown
+  threshold: number | string | boolean | null
+  detectionTimestamp: string
+  explanation: string
+  recommendedAction: string
+  additionalVerificationRequired: boolean
+  confirmed: 'confirmed' | 'suspected' | 'simulated' | 'unknown'
+  source: EnvironmentalAlert['source']
+  ttl?: number
 }
 
 export interface Report {
@@ -207,4 +289,75 @@ export interface UserSignals {
   heartRateAbnormal: boolean
   gpsStalled: boolean
   manualSos?: boolean
+  userConfirmedSafe?: boolean
+  userReportedDistress?: boolean
+  voiceTriageResult?: 'safe' | 'help' | 'unwell' | 'ambiguous'
+  verifiedCOExposure?: boolean
+}
+
+export type CareEventConfirmation = 'confirmed' | 'suspected' | 'simulated' | 'missing'
+
+export interface CareAction {
+  id: string
+  title: string
+  detail: string
+  priority: 'low' | 'medium' | 'high'
+  status: 'pending' | 'completed' | 'dismissed'
+  sourceEvents: string[]
+}
+
+export interface KavachCareReport {
+  id: string
+  userId: string
+  periodStart: string
+  periodEnd: string
+  generatedAt: string
+  timezone: string
+  language: 'en' | 'hi'
+  summary: string
+  overallStatus: 'stable' | 'attention' | 'critical'
+  environmental: {
+    readingCount: number
+    realReadingCount: number
+    simulatedReadingCount: number
+    missingReadingWarning: boolean
+    minIndoorTempC?: number
+    maxIndoorTempC?: number
+    minOutdoorTempC?: number
+    maxAqi?: number
+    anomalies: Array<{ type: string; confirmation: CareEventConfirmation; detail: string }>
+  }
+  checkIns: {
+    sent: number
+    responded: number
+    missed: number
+    successfulSafe: number
+    helpResponses: number
+  }
+  incidents: {
+    total: number
+    unresolved: number
+    acknowledged: number
+    averageAcknowledgementMinutes?: number
+    timeline: Array<{ incidentId: string; startedAt: string; stage: EscalationStage; resolution?: string; detail: string }>
+  }
+  voiceTriage: {
+    interactions: number
+    helpRequested: number
+  }
+  sensorHealth: {
+    disconnected: number
+    stale: number
+    missingTelemetry: boolean
+  }
+  unresolvedConcerns: string[]
+  recommendedActions: CareAction[]
+  dataQuality: {
+    warnings: string[]
+    partialDataFailure: boolean
+  }
+  aiGenerated: boolean
+  s3Url?: string
+  ttl?: number
+  verifiedCOExposure?: boolean
 }

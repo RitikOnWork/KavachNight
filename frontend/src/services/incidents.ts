@@ -111,11 +111,29 @@ export async function resolveIncident(
       data: { ...incident, stage: EscalationStage.Resolved, resolution },
       error: null,
     }
+
   }
 
   // TODO: POST /incidents/{id}/resolve
   return apiClient.request<Incident>(`/incidents/${id}/resolve`, {
     method: 'POST',
     body: JSON.stringify({ resolution }),
+  })
+}
+
+export async function sendManualSOS(userId: string): Promise<ApiResponse<Incident>> {
+  return apiClient.request<Incident>('/incidents/manual-sos', {
+    method: 'POST',
+    body: JSON.stringify({ userId }),
+  })
+}
+
+export async function acceptResponder(
+  incidentId: string,
+  responderName: string,
+): Promise<ApiResponse<Incident>> {
+  return apiClient.request<Incident>(`/incidents/${incidentId}/responder/accept`, {
+    method: 'POST',
+    body: JSON.stringify({ responderName }),
   })
 }

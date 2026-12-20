@@ -58,6 +58,7 @@ export async function openIncident(
   assessment: RiskAssessment,
   lastCheckInAt: string,
   slaSeconds: number,
+  urgentHelpRequested = false,
 ): Promise<Incident> {
   const existing = await listIncidentsForUser(userId)
   const alreadyOpen = existing.find(
@@ -77,6 +78,7 @@ export async function openIncident(
     lastCheckInAt,
     slaDeadline: new Date(Date.now() + slaSeconds * 1000).toISOString(),
     timeline: [],
+    correlationId: `${userId}-${startedAt}`,
   }
   incident = addEvent(
     incident,
@@ -92,7 +94,7 @@ export async function openIncident(
       new StartExecutionCommand({
         stateMachineArn: env.stateMachineArn,
         name: incident.id,
-        input: JSON.stringify({ incidentId: incident.id, userId, slaSeconds }),
+        input: JSON.stringify({ incidentId: incident.id, userId, slaSeconds, urgentHelpRequested }),
       }),
     )
   }
@@ -179,6 +181,36 @@ export async function resolve(
     'resolve',
     'Incident resolved',
     `Resolution recorded as ${resolution}.`,
+  )
+  return save(updated)
+}
+
+export async function markResponderLookup(id: string): Promise<Incident> {
+  const incident = await getIncident(id)
+  const updated = addEvent(
+    { ...incident, responderStatus: 'pending_lookup' },
+    'policy_engine',
+    'responder_lookup',
+    'Responder lookup started',
+    'Authorised responder lookup is pending.',
+  )
+  return save(updated)
+}
+
+export async function markResponderAccepted(id: string, responderName: string): Promise<Incident> {
+  if (!responderName.trim()) throw badRequest('responderName is required')
+  const incident = await getIncident(id)
+  const updated = addEvent(
+    {
+      ...incident,
+      responderStatus: 'accepted',
+      responderName: responderName.trim(),
+      responderAt: new Date().toISOString(),
+    },
+    'caregiver',
+    'responder_acceptance',
+    'Responder accepted',
+    `${responderName.trim()} accepted the incident for response.`,
   )
   return save(updated)
 }

@@ -244,7 +244,7 @@ export function getMockEnvironmentalAlerts(): EnvironmentalAlert[] {
       description: 'Cold wave with apparent temperature near -6°C.',
       startedAt: iso(180),
       expiresAt: iso(-720),
-      source: 'IMD',
+      source: 'Open-Meteo',
     },
     {
       id: 'env-ghaziabad-power',

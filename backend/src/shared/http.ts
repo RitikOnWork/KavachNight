@@ -26,6 +26,69 @@ export const notFound = (message: string) => new HttpError(404, 'NOT_FOUND', mes
 
 export const unauthorized = (message = 'Missing or invalid credentials') => new HttpError(401, 'UNAUTHORIZED', message)
 
+export type JwtClaimsEvent = APIGatewayProxyEventV2 & {
+  requestContext: APIGatewayProxyEventV2['requestContext'] & {
+    authorizer?: { jwt?: { claims?: Record<string, unknown> } }
+  }
+}
+
+export function jwtClaims(event: APIGatewayProxyEventV2): Record<string, unknown> | undefined {
+  return (event as JwtClaimsEvent).requestContext.authorizer?.jwt?.claims
+}
+
+export function authenticatedUserId(event: APIGatewayProxyEventV2): string | undefined {
+  if (process.env.LOCAL_MODE === 'true') return undefined
+  const claims = jwtClaims(event)
+  const value = claims?.['custom:userId'] ?? claims?.sub
+  return typeof value === 'string' && value.length ? value : undefined
+}
+
+export function requireJwt(event: APIGatewayProxyEventV2): Record<string, unknown> {
+  if (process.env.LOCAL_MODE === 'true') return {}
+  const claims = jwtClaims(event)
+  if (!claims) throw unauthorized()
+  return claims
+}
+
+export function requireUserAccess(event: APIGatewayProxyEventV2, userId: string): void {
+  if (process.env.LOCAL_MODE === 'true') return
+  const claims = requireJwt(event)
+  const groups = String(claims['cognito:groups'] ?? '')
+    .split(',')
+    .map((value) => value.trim())
+  if (groups.includes('admin')) return
+  if (groups.includes('caregiver')) {
+    const raw = claims['custom:linkedUserIds'] ?? claims.linkedUserIds
+    const linked = typeof raw === 'string'
+      ? raw.split(',').map((value) => value.trim())
+      : Array.isArray(raw)
+        ? raw.map((value) => String(value))
+        : []
+    if (linked.includes(userId)) return
+    throw notFound('User record not found')
+  }
+  const claimedUserId = claims['custom:userId'] ?? claims.sub
+  if (String(claimedUserId) !== userId) throw notFound('User record not found')
+}
+
+export function requireAdmin(event: APIGatewayProxyEventV2): void {
+  if (process.env.LOCAL_MODE === 'true') return
+  const claims = requireJwt(event)
+  const groups = String(claims['cognito:groups'] ?? '')
+  if (!groups.split(',').map((value) => value.trim()).includes('admin')) throw unauthorized('Administrator access required')
+}
+
+export function requireCaregiverOrAdmin(event: APIGatewayProxyEventV2): void {
+  if (process.env.LOCAL_MODE === 'true') return
+  const claims = requireJwt(event)
+  const groups = String(claims['cognito:groups'] ?? '')
+    .split(',')
+    .map((value) => value.trim())
+  if (!groups.includes('caregiver') && !groups.includes('admin')) {
+    throw unauthorized('Caregiver or administrator access required')
+  }
+}
+
 /** Backend endpoints return the raw payload; the frontend wraps it in ApiResponse<T>. */
 export function ok(body: unknown, statusCode = 200): APIGatewayProxyResultV2 {
   return {

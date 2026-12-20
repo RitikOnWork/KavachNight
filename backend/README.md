@@ -115,6 +115,67 @@ The deployed triage Lambda role needs `bedrock:InvokeModel` for the configured
 Bedrock model ARN. Prefer scoping this permission to the exact model ARN in
 production.
 
+## KavachSense
+
+KavachSense extends the existing environmental reading and watchdog pipeline.
+It adds indoor telemetry ingestion, Open-Meteo outdoor observations, anomaly
+detection, stale/disconnected sensor handling, and correlated combined risk.
+It does not replace the existing incident or Step Functions escalation policy.
+
+Outdoor requests use the configured user location and cache for five minutes by
+default. Weather and air-quality calls have timeouts and bounded retries. Demo
+thresholds are configurable and are not medically validated.
+
+Required/optional environment variables:
+
+```env
+DEFAULT_TEMP_THRESHOLD_C=2
+DEFAULT_AQI_THRESHOLD=300
+INDOOR_LOW_TEMP_THRESHOLD_C=16
+INDOOR_TEMP_DROP_THRESHOLD_C=3
+CO_DANGER_THRESHOLD_PPM=9
+OUTDOOR_COLD_THRESHOLD_C=2
+APPARENT_COLD_THRESHOLD_C=-1
+WIND_DANGER_THRESHOLD_KMH=35
+VISIBILITY_DANGER_THRESHOLD_M=1000
+STALE_TELEMETRY_MINUTES=15
+OPEN_METEO_CACHE_SECONDS=300
+OPEN_METEO_TIMEOUT_MS=5000
+```
+
+Simulated indoor readings set `indoorDataSource: "Simulated"` and
+`observationKind: "simulated"`. Missing or disconnected CO sensors remain
+unknown. A temperature drop is not treated as confirmed CO exposure.
+
+The Strands read-only tool is named `fetch_microclimate_risk`. Numerical
+scoring and incident/Step Functions dispatch remain deterministic.
+
+## KavachCare
+
+KavachCare generates structured morning resilience reports from retrieved
+environmental readings, incidents, check-ins, triage interactions, and sensor
+health. Reports are stored in `KavachNight-CareReports` and private S3.
+The report ID is deterministic per user and audit-period start, making manual
+and scheduled generation idempotent.
+
+An hourly EventBridge rule invokes the KavachCare Lambda. Each user is evaluated
+against their configured IANA timezone and `morningAuditTime`; individual
+settings are stored in the existing monitoring settings record.
+
+Read-only Strands tools retrieve overnight incidents, environmental trends,
+check-ins, and sensor/report facts. Bedrock failures fall back to the complete
+deterministic factual report. The AI may explain or prioritise existing
+recommendations but cannot add a report fact or dispatch an incident.
+
+Optional environment variables:
+
+```env
+MORNING_AUDIT_HOURS=8
+MORNING_AUDIT_TIME=07:00
+MORNING_AUDIT_TIMEZONE=Asia/Kolkata
+CARE_REPORTS_TABLE=KavachNight-CareReports
+```
+
 ## Kavach Voice
 
 The asynchronous bilingual voice flow and frontend contract are documented in

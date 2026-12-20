@@ -8,6 +8,8 @@ const DEFAULT_MONITORING: MonitoringSettings = {
   aqiThreshold: env.defaults.aqiThreshold,
   slaSeconds: env.defaults.slaSeconds,
   checkInScheduleTime: env.defaults.checkInScheduleTime,
+  timezone: env.defaults.morningAuditTimezone,
+  morningAuditTime: env.defaults.morningAuditTime,
 }
 
 const DEFAULT_NOTIFICATIONS: NotificationPreferences = {

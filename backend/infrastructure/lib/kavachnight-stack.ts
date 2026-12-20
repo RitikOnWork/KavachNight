@@ -9,6 +9,7 @@ import * as targets from 'aws-cdk-lib/aws-events-targets'
 import * as iam from 'aws-cdk-lib/aws-iam'
 import * as lambdaNode from 'aws-cdk-lib/aws-lambda-nodejs'
 import * as lambda from 'aws-cdk-lib/aws-lambda'
+import * as logs from 'aws-cdk-lib/aws-logs'
 import * as s3 from 'aws-cdk-lib/aws-s3'
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions'
 import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks'
@@ -84,6 +85,19 @@ export class KavachNightStack extends Stack {
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
     })
 
+    const careReportsTable = new dynamodb.Table(this, 'KavachCareReportsTable', {
+      tableName: 'KavachNight-CareReports',
+      partitionKey: { name: 'id', type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: 'ttl',
+      removalPolicy: RemovalPolicy.RETAIN,
+    })
+    careReportsTable.addGlobalSecondaryIndex({
+      indexName: 'byUser',
+      partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'periodStart', type: dynamodb.AttributeType.STRING },
+    })
+
     const settingsTable = new dynamodb.Table(this, 'SettingsTable', {
       tableName: 'KavachNight-Settings',
       partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
@@ -104,6 +118,8 @@ export class KavachNightStack extends Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       removalPolicy: RemovalPolicy.RETAIN,
+      enforceSSL: true,
+      lifecycleRules: [{ expiration: Duration.days(365) }],
     })
 
     const auditBucket = new s3.Bucket(this, 'AuditBucket', {
@@ -146,6 +162,7 @@ export class KavachNightStack extends Stack {
       triageTable,
       reportsTable,
       settingsTable,
+      careReportsTable,
     ]
 
     const sharedEnv = {
@@ -157,6 +174,7 @@ export class KavachNightStack extends Stack {
       TRIAGE_TABLE: triageTable.tableName,
       REPORTS_TABLE: reportsTable.tableName,
       SETTINGS_TABLE: settingsTable.tableName,
+      CARE_REPORTS_TABLE: careReportsTable.tableName,
       VOICE_SESSIONS_TABLE: voiceSessionsTable.tableName,
       REPORTS_BUCKET: reportsBucket.bucketName,
       VOICE_BUCKET: voiceBucket.bucketName,
@@ -175,6 +193,7 @@ export class KavachNightStack extends Stack {
         timeout: Duration.seconds(15),
         environment: { ...sharedEnv, ...extraEnv },
         bundling: { minify: true, sourceMap: true, target: 'node22' },
+        logRetention: logs.RetentionDays.ONE_MONTH,
       })
 
     // ---------------------------------------------------------------
@@ -203,9 +222,16 @@ export class KavachNightStack extends Stack {
     const reportsFn = makeFn('ReportsFn', 'handlers/reports.ts')
     const notificationsFn = makeFn('NotificationsFn', 'handlers/notifications.ts')
     const settingsFn = makeFn('SettingsFn', 'handlers/settings.ts')
+    const kavachCareFn = makeFn('KavachCareFn', 'handlers/kavachCare.ts', 'handler', {
+      BEDROCK_MODEL_ID: 'anthropic.claude-3-5-haiku-20241022-v1:0',
+      AI_TRIAGE_TIMEOUT_MS: '8000',
+      MORNING_AUDIT_HOURS: '8',
+      MORNING_AUDIT_TIME: '07:00',
+      MORNING_AUDIT_TIMEZONE: 'Asia/Kolkata',
+    })
 
     for (const table of tables) {
-      for (const fn of [dashboardFn, usersFn, environmentFn, riskFn, incidentsFn, checkinFn, triageFn, reportsFn, notificationsFn, settingsFn]) {
+      for (const fn of [dashboardFn, usersFn, environmentFn, riskFn, incidentsFn, checkinFn, triageFn, reportsFn, notificationsFn, settingsFn, kavachCareFn]) {
         table.grantReadWriteData(fn)
       }
     }
@@ -248,6 +274,12 @@ export class KavachNightStack extends Stack {
         resources: ['*'],
       }),
     )
+    kavachCareFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['bedrock:InvokeModel'],
+        resources: ['*'],
+      }),
+    )
 
     // ---------------------------------------------------------------
     // HTTP API (API Gateway v2) wired 1:1 to docs/API_CONTRACT.md
@@ -276,6 +308,7 @@ export class KavachNightStack extends Stack {
           jwtAudience: [jwtAudience],
         })
       : undefined
+    const apiAuthorizer = voiceAuthorizer
 
     const integ = (fn: lambda.Function) => new integrations.HttpLambdaIntegration(`${fn.node.id}Integration`, fn)
     const route = (
@@ -283,7 +316,12 @@ export class KavachNightStack extends Stack {
       methods: apigwv2.HttpMethod[],
       fn: lambda.Function,
       authorizer?: apigwv2.IHttpRouteAuthorizer,
-    ) => httpApi.addRoutes({ path: path_, methods, integration: integ(fn), authorizer })
+    ) => httpApi.addRoutes({
+      path: path_,
+      methods,
+      integration: integ(fn),
+      authorizer: authorizer ?? apiAuthorizer,
+    })
 
     route('/dashboard/metrics', [apigwv2.HttpMethod.GET], dashboardFn)
     route('/users', [apigwv2.HttpMethod.GET], usersFn)
@@ -291,6 +329,11 @@ export class KavachNightStack extends Stack {
     route('/users/{id}/profile', [apigwv2.HttpMethod.PUT], usersFn)
     route('/users/{id}/emergency-contacts', [apigwv2.HttpMethod.PUT], usersFn)
     route('/environment/alerts', [apigwv2.HttpMethod.GET], environmentFn)
+    route('/environment/{userId}/current', [apigwv2.HttpMethod.GET], environmentFn)
+    route('/environment/{userId}/outdoor', [apigwv2.HttpMethod.GET], environmentFn)
+    route('/environment/{userId}/anomalies', [apigwv2.HttpMethod.GET], environmentFn)
+    route('/environment/{userId}/risk', [apigwv2.HttpMethod.GET], environmentFn)
+    route('/environment/{userId}/telemetry', [apigwv2.HttpMethod.POST], environmentFn)
     route('/environment/{userId}', [apigwv2.HttpMethod.GET], environmentFn)
     route('/risk/assessment', [apigwv2.HttpMethod.POST], riskFn)
     route('/incidents', [apigwv2.HttpMethod.GET], incidentsFn)
@@ -299,6 +342,9 @@ export class KavachNightStack extends Stack {
     route('/incidents/{id}/false-alarm', [apigwv2.HttpMethod.POST], incidentsFn)
     route('/incidents/{id}/snooze', [apigwv2.HttpMethod.POST], incidentsFn)
     route('/incidents/{id}/resolve', [apigwv2.HttpMethod.POST], incidentsFn)
+    route('/incidents/manual-sos', [apigwv2.HttpMethod.POST], incidentsFn)
+    route('/incidents/{id}/responder/lookup', [apigwv2.HttpMethod.POST], incidentsFn)
+    route('/incidents/{id}/responder/accept', [apigwv2.HttpMethod.POST], incidentsFn)
     route('/checkin', [apigwv2.HttpMethod.POST], checkinFn)
     route('/triage/message', [apigwv2.HttpMethod.POST], triageFn)
     route('/triage/voice/sessions', [apigwv2.HttpMethod.POST], voiceFn, voiceAuthorizer)
@@ -308,6 +354,11 @@ export class KavachNightStack extends Stack {
     route('/reports/{id}', [apigwv2.HttpMethod.GET], reportsFn)
     route('/notifications/{userId}/preferences', [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.PUT], notificationsFn)
     route('/settings/{userId}/monitoring', [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.PUT], settingsFn)
+    route('/care/{userId}/generate', [apigwv2.HttpMethod.POST], kavachCareFn)
+    route('/care/{userId}/latest', [apigwv2.HttpMethod.GET], kavachCareFn)
+    route('/care/{userId}/history', [apigwv2.HttpMethod.GET], kavachCareFn)
+    route('/care/{userId}/reports/{id}', [apigwv2.HttpMethod.GET], kavachCareFn)
+    route('/care/{userId}/reports/{id}/actions/{actionId}', [apigwv2.HttpMethod.PUT], kavachCareFn)
 
     // ---------------------------------------------------------------
     // Escalation ladder (Step Functions)
@@ -333,6 +384,11 @@ export class KavachNightStack extends Stack {
     const sendCheckIn = new tasks.LambdaInvoke(this, 'SendCheckIn', {
       lambdaFunction: sendCheckInFn,
       outputPath: '$.Payload',
+    }).addRetry({
+      errors: ['States.ALL'],
+      interval: Duration.seconds(10),
+      maxAttempts: 3,
+      backoffRate: 2,
     })
 
     const waitForSla = new sfn.Wait(this, 'WaitForSlaWindow', {
@@ -342,16 +398,31 @@ export class KavachNightStack extends Stack {
     const evaluateResponse = new tasks.LambdaInvoke(this, 'EvaluateResponse', {
       lambdaFunction: evaluateResponseFn,
       outputPath: '$.Payload',
+    }).addRetry({
+      errors: ['States.ALL'],
+      interval: Duration.seconds(10),
+      maxAttempts: 3,
+      backoffRate: 2,
     })
 
     const level1Action = new tasks.LambdaInvoke(this, 'Level1Action', {
       lambdaFunction: level1Fn,
       outputPath: '$.Payload',
+    }).addRetry({
+      errors: ['States.ALL'],
+      interval: Duration.seconds(10),
+      maxAttempts: 3,
+      backoffRate: 2,
     })
 
     const level2Escalate = new tasks.LambdaInvoke(this, 'Level2Escalate', {
       lambdaFunction: level2Fn,
       outputPath: '$.Payload',
+    }).addRetry({
+      errors: ['States.ALL'],
+      interval: Duration.seconds(10),
+      maxAttempts: 3,
+      backoffRate: 2,
     })
 
     const resolvedSafely = new sfn.Succeed(this, 'ResolvedSafely')
@@ -418,6 +489,15 @@ export class KavachNightStack extends Stack {
       schedule: events.Schedule.rate(Duration.minutes(5)),
       targets: [new targets.LambdaFunction(watchdogFn)],
       description: 'Fuses cold-wave/AQI telemetry with check-in state every 5 minutes, 24x7 (cheapest correct option on EventBridge rate expressions).',
+    })
+
+    reportsBucket.grantReadWrite(kavachCareFn)
+
+    new events.Rule(this, 'KavachCareSchedule', {
+      ruleName: 'KavachNight-MorningCareAudit',
+      schedule: events.Schedule.rate(Duration.hours(1)),
+      targets: [new targets.LambdaFunction(kavachCareFn)],
+      description: 'Checks individual user local morning schedules hourly and generates idempotent KavachCare reports.',
     })
   }
 }

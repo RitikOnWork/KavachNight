@@ -33,7 +33,7 @@ export function computeRisk(
     environment.apparentTempC <= -1 ||
     environment.aqi >= 300 ||
     environment.heaterStatus === 'faulty' ||
-    environment.coPpm >= 9 ||
+    (environment.coPpm !== undefined && environment.coPpm >= 9) ||
     environment.windKmh >= 35 ||
     (environment.visibilityM !== undefined && environment.visibilityM <= 1000)
 
@@ -56,7 +56,7 @@ export function computeRisk(
     factors.push({ label: 'Heater fault', weight: 15, value: environment.heaterStatus })
     score += 15
   }
-  if (environment.coPpm >= 9) {
+  if (environment.coPpm !== undefined && environment.coPpm >= 9) {
     factors.push({ label: 'Carbon monoxide', weight: 20, value: environment.coPpm })
     score += 20
   }

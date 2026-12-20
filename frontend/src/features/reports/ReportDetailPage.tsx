@@ -134,7 +134,7 @@ export function ReportDetailPage() {
               <DetailRow label={t('reports.wind')} value={`${report.environment.windKmh} km/h`} />
               <DetailRow label={t('reports.indoor')} value={`${report.environment.indoorTempC.toFixed(1)}°C`} />
               <DetailRow label={t('reports.heater')} value={report.environment.heaterStatus} />
-              <DetailRow label={t('reports.co')} value={`${report.environment.coPpm.toFixed(1)} ppm`} />
+              <DetailRow label={t('reports.co')} value={report.environment.coPpm === undefined ? 'Unknown / disconnected' : `${report.environment.coPpm.toFixed(1)} ppm`} />
             </CardContent>
           </Card>
 

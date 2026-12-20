@@ -35,6 +35,67 @@ in `ApiResponse<T>`.
 
 ## Endpoints
 
+## Authentication
+
+Deployed API routes require a Cognito JWT. User routes require ownership,
+`caregiver` access, or `admin` access according to the route. Local mock mode
+does not require Cognito credentials.
+
+## KavachSense environment endpoints
+
+- `GET /environment/{userId}/current`
+- `GET /environment/{userId}/outdoor`
+- `GET /environment/{userId}/anomalies`
+- `GET /environment/{userId}/risk`
+- `POST /environment/{userId}/telemetry`
+- `GET /environment/{userId}` remains the 24-hour compatibility history endpoint.
+
+Example indoor telemetry request:
+
+```json
+{
+  "timestamp": "2026-12-20T15:08:37.086Z",
+  "indoorTempC": 18.2,
+  "humidity": 48,
+  "heaterStatus": "faulty",
+  "heaterFaultIndicators": ["no_flame"],
+  "coPpm": 12,
+  "coSensorStatus": "connected",
+  "sensorConnected": true,
+  "batteryPercent": 72,
+  "simulated": true
+}
+```
+
+Example telemetry response includes the existing environmental fields plus:
+
+```json
+{
+  "timestamp": "2026-12-20T15:08:37.086Z",
+  "indoorTimestamp": "2026-12-20T15:08:37.086Z",
+  "indoorTempC": 18.2,
+  "indoorHumidity": 48,
+  "heaterStatus": "faulty",
+  "heaterFaultIndicators": ["no_flame"],
+  "coPpm": 12,
+  "coSensorStatus": "connected",
+  "sensorConnected": true,
+  "batteryPercent": 72,
+  "indoorDataSource": "Simulated",
+  "observationKind": "simulated",
+  "stale": false
+}
+```
+
+Outdoor readings use `dataSource: "Open-Meteo"`, `observationKind: "observation"` or
+`"forecast"`, and include AQI, PM2.5, PM10, wind direction, weather condition,
+apparent temperature, and UTC ISO timestamps. Open-Meteo values are never labelled
+as IMD. `apparentTempC` is not described as official wind chill.
+
+Missing/disconnected sensors return `coSensorStatus: "unknown"` or `"disconnected"`
+and do not produce a confirmed CO anomaly. Demo thresholds are configurable and
+are not medically validated.
+
 ### Dashboard
 
 #### `GET /dashboard/metrics`
@@ -92,6 +153,106 @@ Request:
 ```
 
 Response: `EmergencyContactSettings[]`
+
+### KavachCare
+
+#### `POST /care/{userId}/generate`
+
+Request is optional:
+
+```json
+{
+  "periodStart": "2026-12-20T23:00:00.000Z",
+  "periodEnd": "2026-12-21T07:00:00.000Z"
+}
+```
+
+If no period is supplied, the backend uses the configured audit duration and current time.
+
+Response: `KavachCareReport`
+
+```json
+{
+  "id": "care-user-delhi-01-2026-12-20T23:00:00.000Z",
+  "userId": "user-delhi-01",
+  "periodStart": "2026-12-20T23:00:00.000Z",
+  "periodEnd": "2026-12-21T07:00:00.000Z",
+  "generatedAt": "2026-12-21T07:00:10.000Z",
+  "timezone": "Asia/Kolkata",
+  "language": "en",
+  "summary": "Retrieved data shows 1 incident, 2 unanswered check-ins, and 3 environmental anomalies.",
+  "overallStatus": "attention",
+  "environmental": {
+    "readingCount": 24,
+    "realReadingCount": 20,
+    "simulatedReadingCount": 4,
+    "missingReadingWarning": false,
+    "minIndoorTempC": 18,
+    "maxAqi": 312,
+    "anomalies": []
+  },
+  "checkIns": {
+    "sent": 3,
+    "responded": 1,
+    "missed": 2,
+    "successfulSafe": 1,
+    "helpResponses": 0
+  },
+  "incidents": {
+    "total": 1,
+    "unresolved": 0,
+    "acknowledged": 1,
+    "timeline": []
+  },
+  "sensorHealth": {
+    "disconnected": 1,
+    "stale": 0,
+    "missingTelemetry": false
+  },
+  "unresolvedConcerns": [],
+  "recommendedActions": [
+    {
+      "id": "action-uuid",
+      "title": "Inspect sensor connectivity",
+      "detail": "A sensor was disconnected during the audit period.",
+      "priority": "high",
+      "status": "pending",
+      "sourceEvents": []
+    }
+  ],
+  "dataQuality": {
+    "warnings": [],
+    "partialDataFailure": false
+  },
+  "aiGenerated": false
+}
+```
+
+#### `GET /care/{userId}/latest`
+
+Response: latest `KavachCareReport`, or 404 if none exists.
+
+#### `GET /care/{userId}/history`
+
+Response: `KavachCareReport[]`.
+
+#### `GET /care/{userId}/reports/{id}`
+
+Response: an individual `KavachCareReport`.
+
+#### `PUT /care/{userId}/reports/{id}/actions/{actionId}`
+
+Request:
+
+```json
+{ "status": "completed" }
+```
+
+Valid statuses: `pending`, `completed`, `dismissed`.
+
+Scheduled reports run once per hour. A Lambda checks each user's configured
+`timezone` and `morningAuditTime`, and uses the existing DynamoDB report ID
+`care-{userId}-{periodStart}` to make generation idempotent.
 
 ### Environment
 
@@ -156,6 +317,30 @@ interface RiskAssessment {
 ```
 
 ### Incidents
+
+#### `POST /incidents/manual-sos`
+
+Request:
+
+```json
+{ "userId": "user-delhi-01" }
+```
+
+Creates or reuses one urgent incident and starts the existing authorised Step Functions workflow.
+
+#### `POST /incidents/{id}/responder/lookup`
+
+Marks an authorised responder lookup as pending.
+
+#### `POST /incidents/{id}/responder/accept`
+
+Request:
+
+```json
+{ "responderName": "Responder Alpha" }
+```
+
+Records responder acceptance in the incident timeline. AI output and this API do not independently dispatch responders.
 
 #### `GET /incidents`
 

@@ -359,7 +359,16 @@ function HeaterCard({ status, compact = false }: { status: EnvironmentalReading[
   )
 }
 
-function CoCard({ coPpm }: { coPpm: number }) {
+function CoCard({ coPpm }: { coPpm: number | undefined }) {
+  if (coPpm === undefined) {
+    return (
+      <GlowCard className="h-full">
+        <div className="text-sm font-medium">CO sensor</div>
+        <p className="mt-3 text-2xl font-semibold text-muted-foreground">Unknown</p>
+        <p className="mt-1 text-xs text-muted-foreground">Disconnected or not configured</p>
+      </GlowCard>
+    )
+  }
   const { t } = useTranslation()
   const danger = coPpm >= 9
   return (

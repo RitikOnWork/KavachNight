@@ -33,6 +33,7 @@ async function loadHandlers() {
     reports,
     notifications,
     settings,
+    kavachCare,
   ] = await Promise.all([
     import('../src/handlers/dashboard'),
     import('../src/handlers/users'),
@@ -44,6 +45,7 @@ async function loadHandlers() {
     import('../src/handlers/reports'),
     import('../src/handlers/notifications'),
     import('../src/handlers/settings'),
+    import('../src/handlers/kavachCare'),
   ])
 
   // Matched by prefix against the request path; order matters only in that
@@ -59,6 +61,7 @@ async function loadHandlers() {
     { prefix: '/reports', module: reports },
     { prefix: '/notifications', module: notifications },
     { prefix: '/settings', module: settings },
+    { prefix: '/care', module: kavachCare },
   ]
   return routes
 }

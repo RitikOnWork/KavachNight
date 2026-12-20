@@ -1,6 +1,7 @@
 import { PublishCommand } from '@aws-sdk/client-sns'
 import { sns } from '../shared/snsClient'
 import type { Incident, User } from '../models/types'
+import { appendIncidentTimeline } from './incidentService'
 
 /**
  * Allowlisted outbound-notification tool. Every call here is audited by the
@@ -14,6 +15,10 @@ export async function notifyCaregiver(
   reportUrl?: string,
 ): Promise<void> {
   if (!user.caregiver.phone) return
+  const notificationType = reportUrl ? 'level2' : 'level1'
+  const alreadyNotified = incident.timeline.some((event) =>
+    event.type === 'notification' && event.detail.includes(notificationType))
+  if (alreadyNotified) return
   const body = reportUrl ? `${message}\nEmergency Context Brief: ${reportUrl}` : message
   await sns.send(
     new PublishCommand({
@@ -24,6 +29,13 @@ export async function notifyCaregiver(
         severity: { DataType: 'String', StringValue: incident.severity },
       },
     }),
+  )
+  await appendIncidentTimeline(
+    incident.id,
+    'policy_engine',
+    'notification',
+    `${notificationType} caregiver notification sent`,
+    `Authorised caregiver notification completed: ${notificationType}.`,
   )
 }
 

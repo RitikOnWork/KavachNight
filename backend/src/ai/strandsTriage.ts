@@ -7,6 +7,21 @@ import { getUser } from '../services/userService'
 import { latestCheckInForUser } from '../services/checkinService'
 import { computeRisk } from '../services/riskEngine'
 import type { TriageMessage, UserSignals } from '../models/types'
+import { listIncidentsForUser } from '../services/incidentService'
+import { getHistory as getEnvironmentalHistory } from '../services/environmentService'
+import { getMonitoringSettings } from '../services/settingsService'
+
+export const CareRecommendationsSchema = z.object({
+  summary: z.string().min(1).max(1000),
+  priorityOrder: z.array(z.string().min(1).max(200)).max(10),
+  actions: z.array(z.object({
+    title: z.string().min(1).max(200),
+    detail: z.string().min(1).max(500),
+    priority: z.enum(['low', 'medium', 'high']),
+  })).max(10),
+})
+
+export type CareRecommendations = z.infer<typeof CareRecommendationsSchema>
 
 export const TriageResultSchema = z.object({
   classification: z.enum([
@@ -41,14 +56,19 @@ export interface TriageAgentInput {
 
 const classificationFallback = (incoming: TriageMessage): TriageAgentResult => {
   const text = incoming.text.trim().toLowerCase()
-  const safe = ['ok', 'okay', 'safe', 'theek', 'ठीक', 'सुरक्षित', 'fine']
   const breathingDifficulty =
     /can't breathe|cannot breathe|difficulty breathing|shortness of breath|trouble breathing|सांस नहीं|सांस लेने में|दम घुट/.test(
       text,
     )
   const unwell = ['unwell', 'sick', 'not feeling well', 'बीमार', 'तबीयत खराब'].some((word) => text.includes(word))
-  const help = ['help', 'madad', 'मदद', 'sos', 'pain', 'dard', 'stranded', 'cold', 'ठंड']
+  const explicitlySafe =
+    /^(i am |i'm |we are |we're )?(safe|okay|ok|fine|warm and safe)\b|^(मैं )?(सुरक्षित हूं|ठीक हूं|मैं ठीक हूं)/.test(text)
+  const explicitEmergency =
+    /\bsos\b|call (?:an? )?(?:ambulance|emergency services|911|112)|need emergency help|help me now|send help|मुझे मदद चाहिए|मदद भेजें|आपातकालीन सहायता|एम्बुलेंस/i.test(text)
   const noResponse = ['no response', 'no_response', 'none', 'nonresponsive']
+  const negatedHelp =
+    /\b(?:do not|don't|dont|no need to|not)\b.{0,30}\b(?:help|sos|call|ambulance|emergency)\b|मदद नहीं चाहिए|एम्बुलेंस मत|आपातकालीन सहायता नहीं/i.test(text)
+  const help = !negatedHelp && (explicitEmergency || ['help', 'madad', 'मदद', 'pain', 'dard', 'stranded', 'cold', 'ठंड'].some((word) => text.includes(word)))
 
   if (noResponse.some((word) => text.includes(word))) {
     return {
@@ -82,7 +102,7 @@ const classificationFallback = (incoming: TriageMessage): TriageAgentResult => {
       aiRecommendedEscalation: 'level2',
     }
   }
-  if (safe.some((word) => text.includes(word))) {
+  if (explicitlySafe && !explicitEmergency && !help && !breathingDifficulty && !unwell) {
     return {
       classification: 'safe',
       explicitHelpRequest: false,
@@ -94,7 +114,7 @@ const classificationFallback = (incoming: TriageMessage): TriageAgentResult => {
       aiRecommendedEscalation: 'none',
     }
   }
-  if (help.some((word) => text.includes(word))) {
+  if (!negatedHelp && (explicitEmergency || ['help', 'madad', 'मदद', 'pain', 'dard', 'stranded', 'cold', 'ठंड'].some((word) => text.includes(word)))) {
     const cold = ['cold', 'ठंड'].some((word) => text.includes(word))
     return {
       classification: cold ? 'cold' : 'help_requested',
@@ -143,6 +163,72 @@ export function fallbackTriageResult(incoming: TriageMessage): TriageAgentResult
   return classificationFallback(incoming)
 }
 
+export async function runStrandsCareRecommendations(input: {
+  userId: string
+  language: 'en' | 'hi'
+  factualReport: Record<string, unknown>
+}): Promise<CareRecommendations> {
+  if (process.env.LOCAL_MODE === 'true') {
+    throw new Error('Strands unavailable in local mock mode')
+  }
+  const [incidents, environment, checkIn, monitoring] = await Promise.all([
+    listIncidentsForUser(input.userId),
+    getEnvironmentalHistory(input.userId, 24),
+    latestCheckInForUser(input.userId),
+    getMonitoringSettings(input.userId),
+  ])
+  const incidentTool = tool({
+    name: 'fetch_overnight_incident_history',
+    description: 'Retrieve retrieved incident records only. Read-only.',
+    inputSchema: z.object({}),
+    callback: () => incidents.map((incident) => ({
+      id: incident.id,
+      startedAt: incident.startedAt,
+      stage: incident.stage,
+      resolution: incident.resolution,
+      acknowledgedAt: incident.acknowledgedAt,
+    })),
+  })
+  const environmentTool = tool({
+    name: 'fetch_environmental_trends',
+    description: 'Retrieve retrieved KavachSense environmental readings. Read-only.',
+    inputSchema: z.object({}),
+    callback: () => environment,
+  })
+  const checkInTool = tool({
+    name: 'fetch_checkin_history',
+    description: 'Retrieve the latest check-in record and schedule context. Read-only.',
+    inputSchema: z.object({}),
+    callback: () => ({ latestCheckIn: checkIn ?? null, monitoring }),
+  })
+  const reportTool = tool({
+    name: 'fetch_sensor_health_and_report',
+    description: 'Retrieve the deterministic morning report and sensor-health facts. Read-only.',
+    inputSchema: z.object({}),
+    callback: () => input.factualReport,
+  })
+  const model = new BedrockModel({
+    region: env.region,
+    modelId: env.bedrockModelId,
+    maxTokens: 700,
+    temperature: 0.1,
+  })
+  const agent = new Agent({
+    model,
+    tools: [incidentTool, environmentTool, checkInTool, reportTool],
+    structuredOutputSchema: CareRecommendationsSchema,
+    systemPrompt: `You are KavachCare, explaining a deterministic overnight safety report.
+Write in ${input.language === 'hi' ? 'Hindi' : 'English'}.
+Use only retrieved facts. Never diagnose, recommend medication, invent health conditions,
+or claim missing telemetry means safety. Explain and prioritise the provided source data.
+The deterministic report and escalation policy remain authoritative.`,
+  })
+  const invoke = agent.invoke('Prioritize factual caregiver follow-up actions from the retrieved overnight data.')
+  const result = await withTimeout(invoke, env.aiTimeoutMs)
+  if (!result.structuredOutput) throw new StructuredOutputError('Strands returned no structured care output')
+  return CareRecommendationsSchema.parse(result.structuredOutput)
+}
+
 export async function runStrandsTriage(input: TriageAgentInput): Promise<TriageAgentResult> {
   if (process.env.LOCAL_MODE === 'true') return fallbackTriageResult(input.incoming)
 
@@ -154,8 +240,8 @@ export async function runStrandsTriage(input: TriageAgentInput): Promise<TriageA
   ])
 
   const environmentalTool = tool({
-    name: 'get_environmental_risk_assessment',
-    description: 'Read the latest environmental risk assessment. This tool is read-only.',
+    name: 'fetch_microclimate_risk',
+    description: 'Read the latest KavachSense microclimate risk and anomalies. This tool is read-only.',
     inputSchema: z.object({}),
     callback: () => {
       if (!reading) return { available: false, assessment: null }
@@ -205,7 +291,7 @@ export async function runStrandsTriage(input: TriageAgentInput): Promise<TriageA
         if (reading.apparentTempC <= -1) hazards.push('dangerously low apparent temperature')
         if ((reading.visibilityM ?? 5000) <= 1000) hazards.push('dense fog')
         if (reading.aqi >= 300) hazards.push('severe smog')
-        if (reading.heaterStatus === 'faulty' || reading.coPpm >= 9) hazards.push('heater or CO hazard')
+        if (reading.heaterStatus === 'faulty' || (reading.coPpm !== undefined && reading.coPpm >= 9)) hazards.push('heater or CO hazard')
       }
       return {
         incidentId: incident.id,

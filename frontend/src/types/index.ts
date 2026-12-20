@@ -31,14 +31,28 @@ export interface EnvironmentalReading {
   outdoorTempC: number
   apparentTempC: number
   windKmh: number
+  windDirectionDeg?: number
   humidity: number
+  indoorHumidity?: number
   aqi: number
   aqiCategory: string
   pm25: number
+  pm10?: number
   visibilityM?: number
+  weatherCode?: number
+  weatherCondition?: string
   indoorTempC: number
   heaterStatus: 'on' | 'off' | 'faulty'
-  coPpm: number
+  coPpm?: number
+  coSensorStatus?: 'connected' | 'disconnected' | 'unknown'
+  sensorConnected?: boolean
+  batteryPercent?: number
+  heaterFaultIndicators?: string[]
+  dataSource?: 'Open-Meteo' | 'Simulated' | 'Manual' | 'Sensor'
+  indoorDataSource?: 'Simulated' | 'Sensor' | 'Unknown'
+  observationKind?: 'observation' | 'forecast' | 'simulated'
+  indoorTimestamp?: string
+  stale?: boolean
 }
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical'
@@ -94,6 +108,10 @@ export interface Incident {
   resolution?: 'resolved' | 'false_alarm' | 'snoozed'
   timeline: TimelineEvent[]
   reportId?: string
+  correlationId?: string
+  responderStatus?: 'pending_lookup' | 'pending_acceptance' | 'accepted' | 'unavailable'
+  responderName?: string
+  responderAt?: string
 }
 
 export interface EmergencyReport {
@@ -115,6 +133,9 @@ export interface EmergencyReport {
   actionsTaken: string[]
   generatedAt: string
   s3Url?: string
+  briefAccessUrl?: string
+  briefAccessExpiresInSeconds?: number
+  emergencyBrief?: Record<string, unknown>
 }
 
 export interface CheckInRequest {
@@ -166,6 +187,39 @@ export interface MonitoringSettings {
   aqiThreshold: number
   slaSeconds: number
   checkInScheduleTime: string
+  timezone?: string
+  morningAuditTime?: string
+  indoorTemperaturePreferenceC?: number
+  accessibilityPreferences?: string[]
+}
+
+export interface KavachCareReport {
+  id: string
+  userId: string
+  periodStart: string
+  periodEnd: string
+  generatedAt: string
+  timezone: string
+  language: 'en' | 'hi'
+  summary: string
+  overallStatus: 'stable' | 'attention' | 'critical'
+  environmental: Record<string, unknown>
+  checkIns: Record<string, number>
+  incidents: Record<string, unknown>
+  voiceTriage: Record<string, number>
+  sensorHealth: Record<string, unknown>
+  unresolvedConcerns: string[]
+  recommendedActions: Array<{
+    id: string
+    title: string
+    detail: string
+    priority: 'low' | 'medium' | 'high'
+    status: 'pending' | 'completed' | 'dismissed'
+    sourceEvents: string[]
+  }>
+  dataQuality: { warnings: string[]; partialDataFailure: boolean }
+  aiGenerated: boolean
+  s3Url?: string
 }
 
 export interface EmergencyContactSettings {
@@ -218,7 +272,7 @@ export interface EnvironmentalAlert {
   description: string
   startedAt: string
   expiresAt?: string
-  source: 'IMD' | 'CPCB' | 'Grid' | 'Manual'
+  source: 'Open-Meteo' | 'IMD' | 'CPCB' | 'Grid' | 'Manual' | 'Sensor' | 'Simulated'
 }
 
 export interface Report {

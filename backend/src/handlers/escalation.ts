@@ -2,7 +2,7 @@ import { EscalationStage } from '../models/types'
 import { getUser } from '../services/userService'
 import { getLatestReading } from '../services/environmentService'
 import { sendCheckIn, latestCheckInForUser, checkInPrompt } from '../services/checkinService'
-import { attachReport, getIncident, transitionStage } from '../services/incidentService'
+import { attachReport, getIncident, markResponderLookup, transitionStage } from '../services/incidentService'
 import { level1Message, level2Message, notifyCaregiver } from '../services/notificationService'
 import { auditTrail, generateEmergencyReport } from '../services/reportService'
 
@@ -153,6 +153,7 @@ export async function level2EscalateTask(input: EscalationInput) {
   )
 
   await notifyCaregiver(user, incident, level2Message(user), report.s3Url)
+  await markResponderLookup(input.incidentId)
   await attachReport(input.incidentId, report.id)
   return { ...input, reportId: report.id }
 }

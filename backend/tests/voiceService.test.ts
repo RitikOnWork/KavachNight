@@ -218,6 +218,18 @@ describe('Kavach Voice', () => {
     expect(fixture.state.urgentWorkflowStarts).toHaveLength(0)
   })
 
+  it('handles contradictory Hindi and Hinglish urgent wording safely', async () => {
+    const fixture = makeFixture({ transcript: 'मैं सुरक्षित हूँ लेकिन मुझे मदद चाहिए', languageCode: 'hi-IN' })
+    const { result } = await submitRecording(fixture, { language: 'hi' })
+    expect(result.result?.urgentWorkflowStatus).toBe('started')
+  })
+
+  it('does not start an urgent workflow for a negated emergency sentence', async () => {
+    const fixture = makeFixture({ transcript: 'Please do not call an ambulance, I am safe' })
+    const { result } = await submitRecording(fixture)
+    expect(result.result?.urgentWorkflowStatus).toBe('not_requested')
+  })
+
   it('rejects unsupported upload formats', async () => {
     const fixture = makeFixture()
     await expect(

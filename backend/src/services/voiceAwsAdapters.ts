@@ -155,18 +155,23 @@ const adapters = {
   },
   async startUrgentWorkflow(input: { incidentId: string; userId: string; sessionId: string }) {
     if (!env.stateMachineArn) throw new Error('Escalation state machine is not configured')
-    await stepFunctions.send(
-      new StartExecutionCommand({
-        stateMachineArn: env.stateMachineArn,
-        name: `voice-${input.sessionId}`,
-        input: JSON.stringify({
-          incidentId: input.incidentId,
-          userId: input.userId,
-          slaSeconds: env.defaults.slaSeconds,
-          urgentHelpRequested: true,
+    try {
+      await stepFunctions.send(
+        new StartExecutionCommand({
+          stateMachineArn: env.stateMachineArn,
+          name: `voice-${input.sessionId}`,
+          input: JSON.stringify({
+            incidentId: input.incidentId,
+            userId: input.userId,
+            slaSeconds: env.defaults.slaSeconds,
+            urgentHelpRequested: true,
+          }),
         }),
-      }),
-    )
+      )
+    } catch (error) {
+      if (error instanceof Error && error.name === 'ExecutionAlreadyExists') return
+      throw error
+    }
   },
   async synthesizeSpeech(text: string, language: 'en' | 'hi') {
     const result = await polly.send(

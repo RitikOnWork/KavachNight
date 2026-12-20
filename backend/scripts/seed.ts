@@ -65,9 +65,9 @@ const alerts: EnvironmentalAlert[] = [
     type: 'extreme-cold',
     severity: 'critical',
     area: 'Delhi NCR',
-    description: 'Cold wave with apparent temperature near -6C.',
+    description: 'Open-Meteo observation: cold conditions with apparent temperature near -6C.',
     startedAt: iso(180),
-    source: 'IMD',
+    source: 'Open-Meteo',
   },
 ]
 
@@ -87,6 +87,12 @@ function readingFor(user: User, hoursAgo: number): EnvironmentalReading {
     indoorTempC: user.status === 'critical' ? 11 : 20,
     heaterStatus: user.status === 'critical' ? 'faulty' : 'on',
     coPpm: user.status === 'critical' ? 10 : 2,
+    coSensorStatus: 'connected',
+    sensorConnected: true,
+    batteryPercent: 82,
+    dataSource: 'Open-Meteo',
+    indoorDataSource: 'Simulated',
+    observationKind: 'simulated',
   }
 }
 

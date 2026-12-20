@@ -93,7 +93,7 @@ export function getEnvironmentalFlags(reading: EnvironmentalReading, temperature
       severity: 'critical',
     })
   }
-  if (reading.coPpm >= 9) {
+  if (reading.coPpm !== undefined && reading.coPpm >= 9) {
     flags.push({
       id: 'co-high',
       titleKey: 'environment.flagCoHigh',

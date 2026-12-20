@@ -22,3 +22,26 @@ export async function getEnvironmentalHistory(userId: string): Promise<ApiRespon
   // TODO: GET /environment/{userId}
   return apiClient.request<EnvironmentalReading[]>(`/environment/${userId}`)
 }
+
+export async function getCurrentEnvironmentalConditions(userId: string) {
+  return apiClient.request<EnvironmentalReading | { available: false }>(`/environment/${userId}/current`)
+}
+
+export async function refreshOutdoorConditions(userId: string) {
+  return apiClient.request<EnvironmentalReading>(`/environment/${userId}/outdoor`)
+}
+
+export async function submitIndoorTelemetry(userId: string, telemetry: Record<string, unknown>) {
+  return apiClient.request<EnvironmentalReading>(`/environment/${userId}/telemetry`, {
+    method: 'POST',
+    body: JSON.stringify(telemetry),
+  })
+}
+
+export async function getEnvironmentalAnomalies(userId: string) {
+  return apiClient.request<unknown[]>(`/environment/${userId}/anomalies`)
+}
+
+export async function getCombinedEnvironmentalRisk(userId: string) {
+  return apiClient.request<unknown>(`/environment/${userId}/risk`)
+}
