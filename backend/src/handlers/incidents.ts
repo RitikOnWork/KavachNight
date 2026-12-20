@@ -6,6 +6,7 @@ import { getLatestReading } from '../services/environmentService'
 import { computeRisk } from '../services/riskEngine'
 import { getUser } from '../services/userService'
 import { getMonitoringSettings } from '../services/settingsService'
+import { listAuditLogs } from '../services/auditLogService'
 
 const router = new Router()
   .add('POST', '/incidents/{id}/responder/lookup', (event, params) =>
@@ -64,6 +65,11 @@ const router = new Router()
     if (groups.includes('admin') || groups.includes('caregiver')) return listIncidents()
     const userId = claims['custom:userId'] ?? claims.sub
     return listIncidentsForUser(String(userId))
+  })
+  .add('GET', '/incidents/{id}/audit', async (event, params) => {
+    const incident = await getIncident(params.id)
+    requireUserAccess(event, incident.userId)
+    return listAuditLogs(params.id)
   })
   .add('GET', '/incidents/{id}', async (event, params) => {
     requireJwt(event)

@@ -1,13 +1,14 @@
 /**
- * Seeds the in-memory local store used by dev-server.ts with the same demo
- * users/readings/alerts as scripts/seed.ts (which seeds real DynamoDB after
- * a deploy). Imported once by dev-server.ts at startup.
+ * Shared demo data (users, environmental readings, alerts, responders,
+ * clinics). Used by both scripts/seed.ts (seeds real DynamoDB after
+ * `cdk deploy`) and scripts/dev-server.ts (seeds the in-memory local store)
+ * so the two never drift apart.
  */
 import { PutCommand } from '@aws-sdk/lib-dynamodb'
 import { ddb } from '../src/shared/dynamoClient'
 import { env } from '../src/shared/env'
 import { EscalationStage } from '../src/models/types'
-import type { EnvironmentalAlert, EnvironmentalReading, Incident, User } from '../src/models/types'
+import type { Clinic, EnvironmentalAlert, EnvironmentalReading, Incident, Responder, User } from '../src/models/types'
 
 const now = Date.now()
 const iso = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString()
@@ -94,7 +95,45 @@ function readingFor(user: User, hoursAgo: number): EnvironmentalReading {
   }
 }
 
-export async function seedLocal() {
+const responders: Responder[] = [
+  {
+    id: 'responder-delhi-01',
+    name: 'Vikram Mehta',
+    phone: '+91-9811002201',
+    location: { lat: 28.6145, lng: 77.212 },
+    available: true,
+    verified: true,
+  },
+  {
+    id: 'responder-delhi-02',
+    name: 'Priya Nair',
+    phone: '+91-9811002202',
+    location: { lat: 28.62, lng: 77.2 },
+    available: true,
+    verified: true,
+  },
+]
+
+const clinics: Clinic[] = [
+  {
+    id: 'clinic-delhi-01',
+    name: 'Karol Bagh 24x7 Emergency Clinic',
+    phone: '+91-11-23651234',
+    location: { lat: 28.6519, lng: 77.1909, address: 'Karol Bagh, Delhi' },
+    is24x7: true,
+    verification: 'demo',
+  },
+  {
+    id: 'clinic-delhi-02',
+    name: 'Rajendra Place Night Clinic',
+    phone: '+91-11-25742233',
+    location: { lat: 28.6422, lng: 77.1745, address: 'Rajendra Place, Delhi' },
+    is24x7: true,
+    verification: 'demo',
+  },
+]
+
+export async function seedDemoData() {
   for (const user of users) {
     await ddb.send(new PutCommand({ TableName: env.tables.users, Item: user }))
     for (let hoursAgo = 23; hoursAgo >= 0; hoursAgo -= 1) {
@@ -130,7 +169,15 @@ export async function seedLocal() {
     ],
   }
   await ddb.send(new PutCommand({ TableName: env.tables.incidents, Item: demoIncident }))
+  for (const responder of responders) {
+    await ddb.send(new PutCommand({ TableName: env.tables.responders, Item: { ...responder, sk: 'profile' } }))
+  }
+  for (const clinic of clinics) {
+    await ddb.send(new PutCommand({ TableName: env.tables.clinics, Item: clinic }))
+  }
   // eslint-disable-next-line no-console
-  console.log(`[local-seed] ${users.length} users, ${users.length * 24} readings, ${alerts.length} alerts`)
+  console.log(
+    `[local-seed] ${users.length} users, ${users.length * 24} readings, ${alerts.length} alerts, ${responders.length} responders, ${clinics.length} clinics`,
+  )
 }
 

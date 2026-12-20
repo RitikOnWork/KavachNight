@@ -7,6 +7,7 @@ import { ddb } from '../shared/dynamoClient'
 import { env } from '../shared/env'
 import { notFound } from '../shared/http'
 import { s3 } from '../shared/s3Client'
+import { writeAuditLog } from './auditLogService'
 import { EscalationStage, type EmergencyReport, type EnvironmentalReading, type Incident, type Report, type StructuredEmergencyBrief, type User } from '../models/types'
 import { latestCheckInForUser } from './checkinService'
 
@@ -163,16 +164,22 @@ function buildSummary(user: User, environment: EnvironmentalReading, incident: I
   return `${hazardText} coincided with an unresolved vulnerability signal for ${user.name} (${user.age}, ${user.city}). Incident ${incident.id} escalated to level ${incident.level}.`
 }
 
-/** Append-only JSON audit record for every policy-guarded action taken. */
+/** Append-only JSON audit record for every policy-guarded action taken,
+ * written to both S3 (immutable trail) and DynamoDB (cheap per-incident
+ * query via listAuditLogs). */
 export async function auditTrail(incident: Incident, action: string, details: Record<string, unknown>): Promise<void> {
-  const key = `audit/${incident.id}/${new Date().toISOString()}-${action}.json`
-  await s3.send(
-    new PutObjectCommand({
-      Bucket: env.auditBucket,
-      Key: key,
-      Body: JSON.stringify({ incidentId: incident.id, action, at: new Date().toISOString(), details }, null, 2),
-      ContentType: 'application/json',
-      ServerSideEncryption: 'AES256',
-    }),
-  )
+  const at = new Date().toISOString()
+  const key = `audit/${incident.id}/${at}-${action}.json`
+  await Promise.all([
+    s3.send(
+      new PutObjectCommand({
+        Bucket: env.auditBucket,
+        Key: key,
+        Body: JSON.stringify({ incidentId: incident.id, action, at, details }, null, 2),
+        ContentType: 'application/json',
+        ServerSideEncryption: 'AES256',
+      }),
+    ),
+    writeAuditLog({ incidentId: incident.id, at, action, details }),
+  ])
 }

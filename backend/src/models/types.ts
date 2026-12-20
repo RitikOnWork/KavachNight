@@ -17,7 +17,7 @@ export interface User {
   location: { lat: number; lng: number; address: string }
   medicalConditions: string[]
   medications: string[]
-  caregiver: { name: string; phone: string; relation: string }
+  caregiver: { name: string; phone: string; relation: string; email?: string }
   lastCheckIn: string
   status: UserStatus
   phone?: string
@@ -360,4 +360,75 @@ export interface KavachCareReport {
   s3Url?: string
   ttl?: number
   verifiedCOExposure?: boolean
+}
+
+/** A single raw telemetry event ingested from a wearable/phone. The watchdog
+ * aggregates the most recent of these per user into UserSignals; see
+ * services/signalService.ts. */
+export interface SignalEvent {
+  userId: string
+  at: string
+  type: 'heart_rate' | 'gps' | 'manual_sos' | 'check_in_missed'
+  heartRateBpm?: number
+  abnormal?: boolean
+  lat?: number
+  lng?: number
+  stalled?: boolean
+}
+
+export interface AuditLogEntry {
+  incidentId: string
+  at: string
+  action: string
+  details: Record<string, unknown>
+}
+
+export interface Responder {
+  id: string
+  name: string
+  phone: string
+  location: { lat: number; lng: number }
+  available: boolean
+  verified: boolean
+}
+
+export interface ResponderDispatch {
+  id: string
+  incidentId: string
+  responderId: string
+  status: 'otp_sent' | 'verified' | 'acknowledged' | 'declined' | 'expired'
+  otpExpiresAt: string
+  dispatchedAt: string
+  verifiedAt?: string
+  acknowledgedAt?: string
+}
+
+export interface Clinic {
+  id: string
+  name: string
+  phone: string
+  location: { lat: number; lng: number; address: string }
+  is24x7: boolean
+  /** Demo clinics are seeded for the hackathon walkthrough and are not
+   * verified real facilities; the UI must label them accordingly. */
+  verification: 'verified' | 'demo'
+}
+
+export interface RouteEstimate {
+  clinic: Clinic
+  distanceKm: number
+  etaMinutes: number
+  fogRisk: {
+    level: 'none' | 'moderate' | 'severe'
+    note: string
+  }
+}
+
+export interface PreArrivalBrief {
+  id: string
+  incidentId: string
+  user: Pick<User, 'id' | 'name' | 'age' | 'medicalConditions' | 'medications' | 'location'>
+  clinic: Clinic
+  route: RouteEstimate
+  generatedAt: string
 }

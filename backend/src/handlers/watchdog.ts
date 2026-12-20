@@ -4,8 +4,8 @@ import { getHistory, getLatestReading } from '../services/environmentService'
 import { openIncident } from '../services/incidentService'
 import { computeRisk, isIncidentTriggerable } from '../services/riskEngine'
 import { getMonitoringSettings } from '../services/settingsService'
+import { fuseUserSignals } from '../services/signalService'
 import { listUsers } from '../services/userService'
-import type { UserSignals } from '../models/types'
 
 /**
  * Silent Watchdog & Anomaly Fusion.
@@ -35,16 +35,7 @@ export async function handler(_event: EventBridgeEvent<string, unknown>): Promis
 
       const minutesSinceCheckIn = (now - new Date(user.lastCheckIn).getTime()) / 60_000
       const missedCheckIns = Math.floor(minutesSinceCheckIn / env.defaults.missedCheckInWindowMinutes)
-
-      const signals: UserSignals = {
-        missedCheckIns,
-        // Real deployments wire these from wearable/phone telemetry events
-        // (ingested separately into the same user record); the watchdog
-        // only fuses what is already on file, it never invents a signal.
-        heartRateAbnormal: Boolean((user as unknown as { heartRateAbnormal?: boolean }).heartRateAbnormal),
-        gpsStalled: Boolean((user as unknown as { gpsStalled?: boolean }).gpsStalled),
-        manualSos: Boolean((user as unknown as { manualSos?: boolean }).manualSos),
-      }
+      const signals = await fuseUserSignals(user.id, missedCheckIns)
 
       const assessment = computeRisk(readingForRisk, user.id, signals, new Date().toISOString(), previous)
       if (!isIncidentTriggerable(assessment)) return

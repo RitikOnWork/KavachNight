@@ -5,6 +5,8 @@ import { sendCheckIn, latestCheckInForUser, checkInPrompt } from '../services/ch
 import { attachReport, getIncident, markResponderLookup, transitionStage } from '../services/incidentService'
 import { level1Message, level2Message, notifyCaregiver } from '../services/notificationService'
 import { auditTrail, generateEmergencyReport } from '../services/reportService'
+import { dispatchNearestResponder } from '../services/relayService'
+import { generatePreArrivalBrief } from '../services/routeService'
 
 /**
  * Step Functions task handlers implementing the escalation ladder from
@@ -65,6 +67,12 @@ export async function evaluateResponseTask(input: EscalationInput & { checkInId?
   const checkIn = await latestCheckInForUser(input.userId)
   const incident = await getIncident(input.incidentId)
 
+  if (incident.acknowledgedBy) {
+    // A caregiver has taken ownership manually; stop automated escalation
+    // and let them drive the rest of the incident from the dashboard.
+    return { ...input, outcome: 'aborted' as const }
+  }
+
   if (checkIn?.status === 'responded' && checkIn.response === 'safe') {
     await transitionStage(
       input.incidentId,
@@ -104,8 +112,8 @@ export async function level1ActionTask(input: EscalationInput) {
     'Level 1 mitigation applied',
     'Routed to nearest open 24x7 shelter/warm-hub and adjusted smart-home reminder routines.',
   )
-  await notifyCaregiver(user, incident, level1Message(user))
-  await auditTrail(incident, 'level1_action', { action: 'shelter_routing_and_reminders' })
+  const outcome = await notifyCaregiver(user, incident, level1Message(user))
+  await auditTrail(incident, 'level1_action', { action: 'shelter_routing_and_reminders', notification: outcome })
   return input
 }
 
@@ -152,8 +160,22 @@ export async function level2EscalateTask(input: EscalationInput) {
     ['Check-in sent', 'Level 1 mitigation attempted', 'Caregiver alerted', 'Emergency brief generated'],
   )
 
-  await notifyCaregiver(user, incident, level2Message(user), report.s3Url)
+  const notification = await notifyCaregiver(user, incident, level2Message(user), report.s3Url)
   await markResponderLookup(input.incidentId)
   await attachReport(input.incidentId, report.id)
-  return { ...input, reportId: report.id }
+
+  // Kavach Relay: opt-in neighbour responder, dispatched only at Level 2 and
+  // only if someone verified/available is nearby.
+  const dispatch = await dispatchNearestResponder(input.incidentId, user.location)
+  await auditTrail(incident, 'level2_escalate', {
+    notification,
+    relayDispatch: dispatch ? { dispatchId: dispatch.id, responderId: dispatch.responderId } : 'no_responder_available',
+  })
+
+  // KavachRoute: pre-arrival brief for whoever responds (caregiver, relay
+  // responder, or emergency services), separate from the audit trail so it
+  // can be read directly off the incident.
+  const brief = await generatePreArrivalBrief(input.incidentId, user, reading)
+
+  return { ...input, reportId: report.id, dispatchId: dispatch?.id, briefId: brief?.id }
 }

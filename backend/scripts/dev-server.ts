@@ -34,6 +34,9 @@ async function loadHandlers() {
     notifications,
     settings,
     kavachCare,
+    signals,
+    relay,
+    route,
   ] = await Promise.all([
     import('../src/handlers/dashboard'),
     import('../src/handlers/users'),
@@ -46,6 +49,9 @@ async function loadHandlers() {
     import('../src/handlers/notifications'),
     import('../src/handlers/settings'),
     import('../src/handlers/kavachCare'),
+    import('../src/handlers/signals'),
+    import('../src/handlers/relay'),
+    import('../src/handlers/route'),
   ])
 
   // Matched by prefix against the request path; order matters only in that
@@ -60,6 +66,9 @@ async function loadHandlers() {
     { prefix: '/triage', module: triage },
     { prefix: '/reports', module: reports },
     { prefix: '/notifications', module: notifications },
+    { prefix: '/signals', module: signals },
+    { prefix: '/relay', module: relay },
+    { prefix: '/route', module: route },
     { prefix: '/settings', module: settings },
     { prefix: '/care', module: kavachCare },
   ]
@@ -78,8 +87,8 @@ function readBody(req: IncomingMessage): Promise<string> {
 async function main() {
   const routes = await loadHandlers()
   // Demo data so the dashboard/users/environment views aren't empty.
-  const { seedLocal } = await import('./seedLocal')
-  await seedLocal()
+  const { seedDemoData } = await import('./demoData')
+  await seedDemoData()
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', `http://localhost:${PORT}`)
@@ -97,6 +106,7 @@ async function main() {
       routeKey: `${req.method} ${route.prefix}`,
       rawPath: url.pathname,
       rawQueryString: url.search.replace(/^\?/, ''),
+      queryStringParameters: Object.fromEntries(url.searchParams.entries()),
       headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v])) as Record<
         string,
         string

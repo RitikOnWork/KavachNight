@@ -21,6 +21,10 @@ export const env = {
     settings: optional('SETTINGS_TABLE', 'KavachNight-Settings'),
     voiceSessions: optional('VOICE_SESSIONS_TABLE', 'KavachNight-VoiceSessions'),
     careReports: optional('CARE_REPORTS_TABLE', 'KavachNight-CareReports'),
+    signals: optional('SIGNALS_TABLE', 'KavachNight-Signals'),
+    auditLogs: optional('AUDIT_LOGS_TABLE', 'KavachNight-AuditLogs'),
+    responders: optional('RESPONDERS_TABLE', 'KavachNight-Responders'),
+    clinics: optional('CLINICS_TABLE', 'KavachNight-Clinics'),
   },
   reportsBucket: optional('REPORTS_BUCKET', 'kavachnight-reports'),
   voiceBucket: optional('VOICE_BUCKET', 'kavachnight-voice'),
@@ -33,6 +37,11 @@ export const env = {
   stateMachineArn: optional('ESCALATION_STATE_MACHINE_ARN', ''),
   bedrockModelId: optional('BEDROCK_MODEL_ID', 'anthropic.claude-3-5-haiku-20241022-v1:0'),
   aiTimeoutMs: Number(optional('AI_TRIAGE_TIMEOUT_MS', '8000')),
+  callerEmail: optional('ALERT_SENDER_EMAIL', 'alerts@kavachnight.example'),
+  relay: {
+    otpTtlMinutes: Number(optional('RELAY_OTP_TTL_MINUTES', '15')),
+    searchRadiusKm: Number(optional('RELAY_SEARCH_RADIUS_KM', '5')),
+  },
   defaults: {
     temperatureThresholdC: Number(optional('DEFAULT_TEMP_THRESHOLD_C', '2')),
     aqiThreshold: Number(optional('DEFAULT_AQI_THRESHOLD', '300')),

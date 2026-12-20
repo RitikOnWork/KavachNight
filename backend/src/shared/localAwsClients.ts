@@ -19,6 +19,10 @@ const KEY_SCHEMAS: Record<string, KeySchema> = {
   [env.tables.reports]: { pk: 'id' },
   [env.tables.settings]: { pk: 'userId', sk: 'sk' },
   [env.tables.careReports]: { pk: 'id' },
+  [env.tables.signals]: { pk: 'userId', sk: 'at' },
+  [env.tables.auditLogs]: { pk: 'incidentId', sk: 'at' },
+  [env.tables.responders]: { pk: 'id', sk: 'sk' },
+  [env.tables.clinics]: { pk: 'id' },
 }
 
 function schemaFor(tableName: string): KeySchema {
@@ -73,11 +77,12 @@ function queryTable(
 ): Record<string, unknown>[] {
   const values = (input.ExpressionAttributeValues ?? {}) as Record<string, unknown>
   const indexName = input.IndexName as string | undefined
-  // Every query in this codebase filters on a single partition key, either
-  // the table's own pk (userId/incidentId) or a GSI's pk (also userId) --
-  // both happen to be stored as plain attributes on every item already, so
-  // a GSI query and a base-table query resolve the same way locally.
-  const pkAttr = indexName ? 'userId' : schema.pk
+  // Every query in this codebase uses a single-attribute KeyConditionExpression
+  // shaped "attr = :attr" (base table or GSI); the GSI's pk is just a plain
+  // attribute on the item too, so reading it straight off the expression
+  // works for both cases without needing per-index schema metadata.
+  const expression = String(input.KeyConditionExpression ?? '')
+  const pkAttr = expression.split('=')[0]?.trim() || schema.pk
   const pkValue = Object.values(values)[0]
 
   let items = [...table.values()].filter((item) => item[pkAttr] === pkValue)
@@ -94,7 +99,7 @@ function queryTable(
 function inferSortKey(items: Record<string, unknown>[]): string | undefined {
   const candidate = items[0]
   if (!candidate) return undefined
-  return ['timestamp', 'at', 'startedAt', 'sentAt'].find((key) => key in candidate)
+  return ['timestamp', 'at', 'startedAt', 'sentAt', 'dispatchedAt'].find((key) => key in candidate)
 }
 
 class LocalS3Client {
